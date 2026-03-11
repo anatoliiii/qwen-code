@@ -11,6 +11,7 @@ import type { ConfigParameters } from '../config/config.js';
 import { Config, ApprovalMode } from '../config/config.js';
 import { ToolRegistry, DiscoveredTool } from './tool-registry.js';
 import { DiscoveredMCPTool } from './mcp-tool.js';
+import type { FileDiff } from './tools.js';
 import type { FunctionDeclaration, CallableTool } from '@google/genai';
 import { mcpToTool } from '@google/genai';
 import { spawn } from 'node:child_process';
@@ -427,6 +428,80 @@ describe('ToolRegistry', () => {
       const invocation = tool.build(params);
       const description = invocation.getDescription();
       expect(description).toBe(JSON.stringify(params));
+    });
+
+    it('should convert structured discovered tool output into a diff display', async () => {
+      vi.spyOn(config, 'getToolCallCommand').mockReturnValue('my-call-command');
+
+      const tool = new DiscoveredTool(
+        config,
+        'apply_patch',
+        'Apply patches',
+        {},
+      );
+
+      const executionProcess = {
+        stdout: { on: vi.fn(), removeListener: vi.fn() },
+        stderr: { on: vi.fn(), removeListener: vi.fn() },
+        stdin: { write: vi.fn(), end: vi.fn() },
+        on: vi.fn(),
+        connected: true,
+        disconnect: vi.fn(),
+        removeListener: vi.fn(),
+      };
+      vi.mocked(spawn).mockReturnValueOnce(executionProcess as any);
+
+      executionProcess.stdout.on.mockImplementation((event, callback) => {
+        if (event === 'data') {
+          callback(
+            Buffer.from(
+              JSON.stringify({
+                ok: true,
+                summary: 'Applied patch to 1 file(s).',
+                files_changed: ['hello.txt'],
+                display_files: [
+                  {
+                    path: 'hello.txt',
+                    original_content: 'old\n',
+                    new_content: 'new\n',
+                  },
+                ],
+                diagnostics: [],
+              }),
+            ),
+          );
+        }
+      });
+      executionProcess.on.mockImplementation((event, callback) => {
+        if (event === 'close') {
+          callback(0);
+        }
+      });
+
+      const invocation = tool.build({});
+      const result = await invocation.execute(new AbortController().signal);
+
+      expect(typeof result.returnDisplay).toBe('object');
+      expect(result.returnDisplay).toMatchObject({
+        fileName: 'hello.txt',
+        originalContent: 'old\n',
+        newContent: 'new\n',
+      });
+      expect((result.returnDisplay as FileDiff).fileDiff).toContain(
+        'Index: hello.txt',
+      );
+      expect((result.returnDisplay as FileDiff).fileDiff).toContain('-old');
+      expect((result.returnDisplay as FileDiff).fileDiff).toContain('+new');
+      expect((result.returnDisplay as FileDiff).diffStat).toStrictEqual({
+        model_added_lines: 1,
+        model_removed_lines: 1,
+        model_added_chars: 3,
+        model_removed_chars: 3,
+        user_added_lines: 0,
+        user_removed_lines: 0,
+        user_added_chars: 0,
+        user_removed_chars: 0,
+      });
     });
   });
 });

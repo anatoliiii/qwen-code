@@ -196,7 +196,22 @@ export class GeminiClient {
     try {
       const userMemory = this.config.getUserMemory();
       const model = this.config.getModel();
-      const systemInstruction = getCoreSystemPrompt(userMemory, model);
+      const shouldPreferApplyPatch =
+        this.config.shouldPreferApplyPatch?.() ?? false;
+      const isStrictPatchEnforced =
+        this.config.isStrictPatchEnforced?.() ?? false;
+      const strictPatchOptions = shouldPreferApplyPatch
+        ? {
+            mode: isStrictPatchEnforced
+              ? ('required' as const)
+              : ('preferred' as const),
+          }
+        : undefined;
+      const systemInstruction = getCoreSystemPrompt(
+        userMemory,
+        model,
+        strictPatchOptions,
+      );
 
       return new GeminiChat(
         this.config,
@@ -688,9 +703,28 @@ export class GeminiClient {
 
     try {
       const userMemory = this.config.getUserMemory();
+      const shouldPreferApplyPatch =
+        this.config.shouldPreferApplyPatch?.() ?? false;
+      const isStrictPatchEnforced =
+        this.config.isStrictPatchEnforced?.() ?? false;
+      const strictPatchOptions = shouldPreferApplyPatch
+        ? {
+            mode: isStrictPatchEnforced
+              ? ('required' as const)
+              : ('preferred' as const),
+          }
+        : undefined;
       const finalSystemInstruction = generationConfig.systemInstruction
-        ? getCustomSystemPrompt(generationConfig.systemInstruction, userMemory)
-        : getCoreSystemPrompt(userMemory, this.config.getModel());
+        ? getCustomSystemPrompt(
+            generationConfig.systemInstruction,
+            userMemory,
+            strictPatchOptions,
+          )
+        : getCoreSystemPrompt(
+            userMemory,
+            this.config.getModel(),
+            strictPatchOptions,
+          );
 
       const requestConfig: GenerateContentConfig = {
         abortSignal,

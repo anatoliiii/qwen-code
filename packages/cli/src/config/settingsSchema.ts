@@ -16,6 +16,7 @@ import {
   ApprovalMode,
   DEFAULT_TRUNCATE_TOOL_OUTPUT_LINES,
   DEFAULT_TRUNCATE_TOOL_OUTPUT_THRESHOLD,
+  StrictPatchPolicy,
 } from '@qwen-code/qwen-code-core';
 import type { CustomTheme } from '../ui/themes/theme.js';
 import { getLanguageSettingsOptions } from '../i18n/languages.js';
@@ -891,6 +892,21 @@ const SETTINGS_SCHEMA = {
           { value: ApprovalMode.DEFAULT, label: 'Default' },
           { value: ApprovalMode.AUTO_EDIT, label: 'Auto Edit' },
           { value: ApprovalMode.YOLO, label: 'YOLO' },
+        ],
+      },
+      strictPatchPolicy: {
+        type: 'enum',
+        label: 'Strict Apply Patch Policy',
+        category: 'Tools',
+        requiresRestart: true,
+        default: StrictPatchPolicy.REQUIRED,
+        description:
+          'Controls whether external apply_patch should be preferred or required for manual file edits when available.',
+        showInDialog: false,
+        options: [
+          { value: StrictPatchPolicy.OFF, label: 'Off' },
+          { value: StrictPatchPolicy.PREFERRED, label: 'Preferred' },
+          { value: StrictPatchPolicy.REQUIRED, label: 'Required' },
         ],
       },
       autoAccept: {

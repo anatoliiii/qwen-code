@@ -7,6 +7,7 @@
 import type { FunctionDeclaration } from '@google/genai';
 import type {
   AnyDeclarativeTool,
+  FileDiff,
   ToolResult,
   ToolResultDisplay,
   ToolInvocation,
@@ -14,12 +15,15 @@ import type {
 import { Kind, BaseDeclarativeTool, BaseToolInvocation } from './tools.js';
 import type { Config } from '../config/config.js';
 import { spawn } from 'node:child_process';
+import * as Diff from 'diff';
 import { StringDecoder } from 'node:string_decoder';
 import type { SendSdkMcpMessage } from './mcp-client.js';
 import { McpClientManager } from './mcp-client-manager.js';
 import { DiscoveredMCPTool } from './mcp-tool.js';
 import { parse } from 'shell-quote';
 import { ToolErrorType } from './tool-error.js';
+import { DEFAULT_DIFF_OPTIONS } from './diffOptions.js';
+import { getDiffStat } from './diffOptions.js';
 import { safeJsonStringify } from '../utils/safeJsonStringify.js';
 import type { EventEmitter } from 'node:events';
 import { createDebugLogger } from '../utils/debugLogger.js';
@@ -27,7 +31,93 @@ import type { ReadResourceResult } from '@modelcontextprotocol/sdk/types.js';
 
 type ToolParams = Record<string, unknown>;
 
+interface StructuredDisplayFile {
+  path: string;
+  original_content?: string | null;
+  new_content?: string | null;
+}
+
+interface StructuredToolResponse {
+  ok?: boolean;
+  summary?: string;
+  display_files?: StructuredDisplayFile[];
+}
+
+function buildAggregatedDiffStat(displayFiles: StructuredDisplayFile[]) {
+  return displayFiles.reduce(
+    (acc, file) => {
+      const fileStat = getDiffStat(
+        file.path,
+        file.original_content ?? '',
+        file.new_content ?? '',
+        file.new_content ?? '',
+      );
+      acc.model_added_lines += fileStat.model_added_lines;
+      acc.model_removed_lines += fileStat.model_removed_lines;
+      acc.model_added_chars += fileStat.model_added_chars;
+      acc.model_removed_chars += fileStat.model_removed_chars;
+      return acc;
+    },
+    {
+      model_added_lines: 0,
+      model_removed_lines: 0,
+      model_added_chars: 0,
+      model_removed_chars: 0,
+      user_added_lines: 0,
+      user_removed_lines: 0,
+      user_added_chars: 0,
+      user_removed_chars: 0,
+    },
+  );
+}
+
 const debugLogger = createDebugLogger('TOOL_REGISTRY');
+
+function buildStructuredReturnDisplay(stdout: string): ToolResultDisplay {
+  try {
+    const parsed = JSON.parse(stdout) as StructuredToolResponse;
+    if (!parsed.ok || !Array.isArray(parsed.display_files)) {
+      return stdout;
+    }
+    const displayFiles = parsed.display_files.filter(
+      (file): file is StructuredDisplayFile =>
+        Boolean(file && typeof file.path === 'string'),
+    );
+    if (displayFiles.length === 0) {
+      return stdout;
+    }
+
+    const combinedDiff = displayFiles
+      .map((file) =>
+        Diff.createPatch(
+          file.path,
+          file.original_content ?? '',
+          file.new_content ?? '',
+          'Current',
+          'Proposed',
+          DEFAULT_DIFF_OPTIONS,
+        ),
+      )
+      .join('\n');
+
+    const firstFile = displayFiles[0];
+    const fileDisplay: FileDiff = {
+      fileDiff: combinedDiff,
+      fileName:
+        displayFiles.length === 1
+          ? firstFile.path
+          : `${displayFiles.length} files`,
+      originalContent:
+        displayFiles.length === 1 ? (firstFile.original_content ?? null) : null,
+      newContent:
+        displayFiles.length === 1 ? (firstFile.new_content ?? '') : '',
+      diffStat: buildAggregatedDiffStat(displayFiles),
+    };
+    return fileDisplay;
+  } catch {
+    return stdout;
+  }
+}
 
 class DiscoveredToolInvocation extends BaseToolInvocation<
   ToolParams,
@@ -120,7 +210,7 @@ class DiscoveredToolInvocation extends BaseToolInvocation<
 
     return {
       llmContent: stdout,
-      returnDisplay: stdout,
+      returnDisplay: buildStructuredReturnDisplay(stdout),
     };
   }
 }
@@ -207,6 +297,10 @@ export class ToolRegistry {
       }
     }
     this.tools.set(tool.name, tool);
+  }
+
+  removeTool(name: string): void {
+    this.tools.delete(name);
   }
 
   private removeDiscoveredTools(): void {

@@ -152,8 +152,9 @@ index 0000001..0000002 100644
     );
     const output = lastFrame();
     const lines = output!.split('\n');
-    expect(lines[0]).toBe('1 - old line');
-    expect(lines[1]).toBe('1 + new line');
+    expect(lines[0]).toBe('Edited test.txt (+1 ~1)');
+    expect(lines[1]).toBe('1 - old line');
+    expect(lines[2]).toBe('1 + new line');
   });
 
   it('should handle diff with only header and no changes', () => {
@@ -215,6 +216,7 @@ index 123..456 100644
       </OverflowProvider>,
     );
     const output = lastFrame();
+    expect(output).toContain('Edited file.txt (+1 ~1)');
     expect(output).toContain('═'); // Check for the border character used in the gap
 
     // Verify that lines before and after the gap are rendered
@@ -282,7 +284,8 @@ index 123..789 100644
       {
         contentWidth: 80,
         height: undefined,
-        expected: ` 1   console.log('first hunk');
+        expected: `Edited multi.js (+2 ~2)
+ 1   console.log('first hunk');
  2 - const oldVar = 1;
  2 + const newVar = 1;
  3   console.log('end of first hunk');
@@ -295,7 +298,7 @@ index 123..789 100644
       {
         contentWidth: 80,
         height: 6,
-        expected: `... first 4 lines hidden ...
+        expected: `... first 5 lines hidden ...
 ════════════════════════════════════════════════════════════════════════════════
 20   console.log('second hunk');
 21 - const anotherOld = 'test';
@@ -305,7 +308,7 @@ index 123..789 100644
       {
         contentWidth: 30,
         height: 6,
-        expected: `... first 10 lines hidden ...
+        expected: `... first 11 lines hidden ...
    ;
 21 + const anotherNew = 'test'
    ;
@@ -360,7 +363,8 @@ fileDiff Index: file.txt
     );
     const output = lastFrame();
 
-    expect(output).toEqual(` 1 - const oldVar = 1;
+    expect(output).toEqual(`Edited TEST (+2 ~2)
+ 1 - const oldVar = 1;
  1 + const newVar = 1;
 ════════════════════════════════════════════════════════════════════════════════
 20 - const anotherOld = 'test';
@@ -390,7 +394,8 @@ fileDiff Index: Dockerfile
       </OverflowProvider>,
     );
     const output = lastFrame();
-    expect(output).toEqual(`1 FROM node:14
+    expect(output).toEqual(`Created Dockerfile (+3 ~0)
+1 FROM node:14
 2 RUN npm install
 3 RUN npm run build`);
   });
@@ -418,6 +423,7 @@ index 0000001..0000002 100644
         </OverflowProvider>,
       );
       const output = lastFrame();
+      expect(output).toContain('Edited test.txt (+1 ~1)');
       expect(output).toContain('1 -');
       expect(output).toContain('1 +');
       expect(output).toContain('2  ');
@@ -443,6 +449,7 @@ index 0000001..0000002 100644
         </OverflowProvider>,
       );
       const output = lastFrame();
+      expect(output).toContain('Edited test.txt (+1 ~1)');
       expect(output).toContain('1 -');
       expect(output).toContain('1 +');
       expect(output).toContain('2  ');
@@ -471,6 +478,7 @@ index 0000001..0000002 100644
       // Line numbers should not be present
       expect(output).not.toMatch(/^\s*\d+\s*[-+]/m);
       // But the content should still be there
+      expect(output).toContain('Edited test.txt (+1 ~1)');
       expect(output).toContain('old line 1');
       expect(output).toContain('new line 1');
       expect(output).toContain('context line 2');

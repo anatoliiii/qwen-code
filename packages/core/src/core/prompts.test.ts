@@ -80,6 +80,34 @@ describe('Core System Prompt (prompts.ts)', () => {
     expect(prompt).toMatchSnapshot(); // Snapshot the combined prompt
   });
 
+  it('should include strict apply_patch guidance when required', () => {
+    const prompt = getCoreSystemPrompt(undefined, undefined, {
+      mode: 'required',
+    });
+    expect(prompt).toContain('Strict Apply Patch');
+    expect(prompt).toContain('apply_patch');
+    expect(prompt).toContain('`diff` tool');
+    expect(prompt).toContain('multiple file operations');
+    expect(prompt).toContain('structured change stats');
+    expect(prompt).toContain('`*** Begin Patch`');
+    expect(prompt).toContain('Do not use unified diff headers');
+    expect(prompt).toContain('every hunk must start with `@@`');
+    expect(prompt).toContain(
+      'Do not append free-form text directly inside a hunk',
+    );
+    expect(prompt).toContain('Do not use empty hunks');
+    expect(prompt).toContain(
+      'If `apply_patch` rejects the patch, fix the patch and try again',
+    );
+    expect(prompt).toContain(
+      'If the rejection includes a valid patch example, follow that format exactly and retry locally',
+    );
+    expect(prompt).toContain(
+      'Do not simulate an update by deleting an existing file and adding it back',
+    );
+    expect(prompt).toContain('policy violation');
+  });
+
   it('should include sandbox-specific instructions when SANDBOX env var is set', () => {
     vi.stubEnv('SANDBOX', 'true'); // Generic sandbox value
     const prompt = getCoreSystemPrompt();
@@ -420,6 +448,35 @@ describe('getCustomSystemPrompt', () => {
       'You are a code assistant. Always provide examples.\n\n---\n\nUser prefers TypeScript examples.',
     );
     expect(result).toContain('---');
+  });
+
+  it('should append strict apply_patch guidance to custom prompts', () => {
+    const customInstruction = 'You are a helpful assistant.';
+    const result = getCustomSystemPrompt(customInstruction, undefined, {
+      mode: 'preferred',
+    });
+
+    expect(result).toContain('You are a helpful assistant.');
+    expect(result).toContain('Prefer the `apply_patch` tool');
+    expect(result).toContain('Prefer the `diff` tool');
+    expect(result).toContain('multiple file operations');
+    expect(result).toContain('The patch format is strict');
+    expect(result).toContain('use real `@@` hunks with exact context lines');
+    expect(result).toContain(
+      'Do not try to append arbitrary text without context',
+    );
+    expect(result).toContain(
+      'If `apply_patch` rejects the patch, revise the patch instead',
+    );
+    expect(result).toContain(
+      'If the rejection includes a valid patch example, copy that structure and retry the local patch',
+    );
+    expect(result).toContain(
+      'Do not replace an existing file with `*** Delete File:` plus `*** Add File:`',
+    );
+    expect(result).toContain(
+      'Do not use GitLab, YouTrack, or any other remote MCP write tool',
+    );
   });
 });
 

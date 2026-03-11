@@ -20,6 +20,12 @@ interface DiffLine {
   content: string;
 }
 
+interface DiffSummary {
+  action: 'Created' | 'Deleted' | 'Edited';
+  addedLines: number;
+  removedLines: number;
+}
+
 function parseDiffWithLineNumbers(diffContent: string): DiffLine[] {
   const lines = diffContent.split('\n');
   const result: DiffLine[] = [];
@@ -80,6 +86,31 @@ function parseDiffWithLineNumbers(diffContent: string): DiffLine[] {
   return result;
 }
 
+function summarizeDiff(parsedLines: DiffLine[]): DiffSummary {
+  const addedLines = parsedLines.filter((line) => line.type === 'add').length;
+  const removedLines = parsedLines.filter((line) => line.type === 'del').length;
+
+  if (addedLines > 0 && removedLines === 0) {
+    return { action: 'Created', addedLines, removedLines };
+  }
+  if (removedLines > 0 && addedLines === 0) {
+    return { action: 'Deleted', addedLines, removedLines };
+  }
+  return { action: 'Edited', addedLines, removedLines };
+}
+
+function renderSummaryHeader(
+  summary: DiffSummary,
+  filename: string | undefined,
+): React.ReactNode {
+  return (
+    <Text color={semanticTheme.text.primary}>
+      {summary.action} {filename ?? 'file'} (+{summary.addedLines} ~
+      {summary.removedLines})
+    </Text>
+  );
+}
+
 interface DiffRendererProps {
   diffContent: string;
   filename?: string;
@@ -107,6 +138,7 @@ export const DiffRenderer: React.FC<DiffRendererProps> = ({
   }
 
   const parsedLines = parseDiffWithLineNumbers(diffContent);
+  const summary = summarizeDiff(parsedLines);
 
   if (parsedLines.length === 0) {
     return (
@@ -154,18 +186,24 @@ export const DiffRenderer: React.FC<DiffRendererProps> = ({
     const language = fileExtension
       ? getLanguageFromExtension(fileExtension)
       : null;
-    renderedOutput = colorizeCode(
-      addedContent,
-      language,
-      availableTerminalHeight,
-      contentWidth,
-      theme,
-      settings,
-      tabWidth,
+    renderedOutput = (
+      <Box flexDirection="column">
+        {renderSummaryHeader(summary, filename)}
+        {colorizeCode(
+          addedContent,
+          language,
+          availableTerminalHeight,
+          contentWidth,
+          theme,
+          settings,
+          tabWidth,
+        )}
+      </Box>
     );
   } else {
     renderedOutput = renderDiffContent(
       parsedLines,
+      summary,
       filename,
       tabWidth,
       availableTerminalHeight,
@@ -179,6 +217,7 @@ export const DiffRenderer: React.FC<DiffRendererProps> = ({
 
 const renderDiffContent = (
   parsedLines: DiffLine[],
+  summary: DiffSummary,
   filename: string | undefined,
   tabWidth = DEFAULT_TAB_WIDTH,
   availableTerminalHeight: number | undefined,
@@ -191,7 +230,7 @@ const renderDiffContent = (
     content: line.content.replace(/\t/g, ' '.repeat(tabWidth)),
   }));
 
-  // Filter out non-displayable lines (hunks, potentially 'other') using the normalized list
+  // Filter out non-displayable lines (hunks, potentially 'other') using the normalized list.
   const displayableLines = normalizedLines.filter(
     (l) => l.type !== 'hunk' && l.type !== 'other',
   );
@@ -250,13 +289,12 @@ const renderDiffContent = (
       maxWidth={contentWidth}
       key={key}
     >
+      <Box flexDirection="column">{renderSummaryHeader(summary, filename)}</Box>
       {displayableLines.reduce<React.ReactNode[]>((acc, line, index) => {
-        // Determine the relevant line number for gap calculation based on type
         let relevantLineNumberForGapCalc: number | null = null;
         if (line.type === 'add' || line.type === 'context') {
           relevantLineNumberForGapCalc = line.newLine ?? null;
         } else if (line.type === 'del') {
-          // For deletions, the gap is typically in relation to the original file's line numbering
           relevantLineNumberForGapCalc = line.oldLine ?? null;
         }
 
@@ -288,9 +326,6 @@ const renderDiffContent = (
           case 'del':
             gutterNumStr = (line.oldLine ?? '').toString();
             prefixSymbol = '-';
-            // For deletions, update lastLineNumber based on oldLine if it's advancing.
-            // This helps manage gaps correctly if there are multiple consecutive deletions
-            // or if a deletion is followed by a context line far away in the original file.
             if (line.oldLine !== undefined) {
               lastLineNumber = line.oldLine;
             }

@@ -16,6 +16,50 @@ import { createDebugLogger } from '../utils/debugLogger.js';
 
 const debugLogger = createDebugLogger('PROMPTS');
 
+export interface StrictPatchPromptOptions {
+  mode?: 'preferred' | 'required';
+}
+
+function getStrictPatchInstruction(options?: StrictPatchPromptOptions): string {
+  if (!options?.mode) {
+    return '';
+  }
+
+  if (options.mode === 'required') {
+    return `
+
+# Strict Apply Patch
+- When the \`apply_patch\` tool is available, use it for all manual text file edits, file creation, file deletion, and file moves.
+- When the \`diff\` tool is available, use it to preview a Codex-style patch, inspect the rendered diff, and review the structured change stats before applying related changes.
+- A single \`apply_patch\` call takes one complete patch document, and that document may contain multiple file operations across multiple files.
+- The patch must be a strict Codex-style patch that starts with \`*** Begin Patch\` and ends with \`*** End Patch\`.
+- Use only \`*** Add File:\`, \`*** Update File:\`, \`*** Delete File:\`, optional \`*** Move to:\`, and \`*** Rename File:\`. Do not use unified diff headers such as \`---\` or \`+++\`.
+- For \`*** Update File:\`, every hunk must start with \`@@\`, and every line inside the hunk must start with a space, \`+\`, or \`-\`.
+- Do not append free-form text directly inside a hunk. New lines must be added with \`+\`, anchored to at least one exact context line that exists in the file now.
+- Do not use empty hunks, wildcard context, guessed trailing lines, or placeholder context. Read the relevant part of the file first and patch against the exact current text.
+- If \`apply_patch\` rejects the patch, fix the patch and try again. Do not switch to another file-writing path just because the patch was rejected.
+- If the rejection includes a valid patch example, follow that format exactly and retry locally.
+- Do not simulate an update by deleting an existing file and adding it back. If \`*** Update File:\` fails, read the current file, fix the hunk context, and retry \`*** Update File:\`.
+- Do not use file-writing tools such as \`${ToolNames.EDIT}\` or \`${ToolNames.WRITE_FILE}\` for manual edits when \`apply_patch\` is available.
+- Do not use shell commands to rewrite files. Treat shell-based file rewriting as a policy violation.`;
+  }
+
+  return `
+
+# Strict Apply Patch
+- Prefer the \`apply_patch\` tool for manual text file edits, file creation, file deletion, and file moves when it is available.
+- Prefer the \`diff\` tool to preview a Codex-style patch and inspect the resulting diff/stat summary before calling \`apply_patch\` when it is available.
+- A single \`apply_patch\` call may include multiple file operations in one patch document, so related edits do not need to be split into separate tool calls.
+- The patch format is strict: start with \`*** Begin Patch\`, end with \`*** End Patch\`, and use only \`*** Add File:\`, \`*** Update File:\`, \`*** Delete File:\`, optional \`*** Move to:\`, and \`*** Rename File:\`.
+- For \`*** Update File:\`, use real \`@@\` hunks with exact context lines from the current file. Each hunk line must begin with a space, \`+\`, or \`-\`.
+- Do not try to append arbitrary text without context, and do not use empty hunks, wildcard context, or guessed end-of-file context.
+- If \`apply_patch\` rejects the patch, revise the patch instead of searching for another file-writing route.
+- If the rejection includes a valid patch example, copy that structure and retry the local patch instead of improvising a new write path.
+- Do not replace an existing file with \`*** Delete File:\` plus \`*** Add File:\` just to avoid fixing an \`*** Update File:\` patch.
+- Do not use GitLab, YouTrack, or any other remote MCP write tool to edit repository files or push code as a workaround for a rejected local patch.
+- Avoid using shell commands to rewrite files when \`apply_patch\` is available.`;
+}
+
 export function resolvePathFromEnv(envVar?: string): {
   isSwitch: boolean;
   value: string | null;
@@ -77,6 +121,7 @@ export function resolvePathFromEnv(envVar?: string): {
 export function getCustomSystemPrompt(
   customInstruction: GenerateContentConfig['systemInstruction'],
   userMemory?: string,
+  strictPatchOptions?: StrictPatchPromptOptions,
 ): string {
   // Extract text from custom instruction
   let instructionText = '';
@@ -105,12 +150,13 @@ export function getCustomSystemPrompt(
       ? `\n\n---\n\n${userMemory.trim()}`
       : '';
 
-  return `${instructionText}${memorySuffix}`;
+  return `${instructionText}${getStrictPatchInstruction(strictPatchOptions)}${memorySuffix}`;
 }
 
 export function getCoreSystemPrompt(
   userMemory?: string,
   model?: string,
+  strictPatchOptions?: StrictPatchPromptOptions,
 ): string {
   // if QWEN_SYSTEM_MD is set (and not 0|false), override system prompt from file
   // default path is .qwen/system.md but can be modified via custom path in QWEN_SYSTEM_MD
@@ -134,6 +180,8 @@ export function getCoreSystemPrompt(
       throw new Error(`missing system prompt file '${systemMdPath}'`);
     }
   }
+
+  const strictPatchInstruction = getStrictPatchInstruction(strictPatchOptions);
 
   const basePrompt = systemMdEnabled
     ? fs.readFileSync(systemMdPath, 'utf8')
@@ -341,7 +389,7 @@ Your core function is efficient and safe assistance. Balance extreme conciseness
       ? `\n\n---\n\n${userMemory.trim()}`
       : '';
 
-  return `${basePrompt}${memorySuffix}`;
+  return `${basePrompt}${strictPatchInstruction}${memorySuffix}`;
 }
 
 /**

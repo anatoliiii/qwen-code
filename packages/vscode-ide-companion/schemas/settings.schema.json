@@ -427,6 +427,15 @@
           ],
           "default": "default"
         },
+        "strictPatchPolicy": {
+          "description": "Controls whether external apply_patch should be preferred or required for manual file edits when available. Options: off, preferred, required",
+          "enum": [
+            "off",
+            "preferred",
+            "required"
+          ],
+          "default": "required"
+        },
         "autoAccept": {
           "description": "Automatically accept and execute tool calls that are considered safe (e.g., read-only operations) without explicit user confirmation.",
           "type": "boolean",

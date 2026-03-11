@@ -46,6 +46,7 @@ beforeEach(() => {
     getCoreTools: () => [],
     getExcludeTools: () => [],
     getAllowedTools: () => [],
+    isStrictPatchEnforced: () => false,
   } as unknown as Config;
 });
 
@@ -134,6 +135,39 @@ describe('isCommandAllowed', () => {
     expect(result.reason).toBe(
       `Command 'rm -rf /' is blocked by configuration`,
     );
+  });
+
+  it('should block shell-based file rewrites when strict apply_patch is enforced', () => {
+    config.isStrictPatchEnforced = () => true;
+    const result = isCommandAllowed('cat > notes.txt', config);
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain('apply_patch');
+  });
+
+  it('should allow non-rewrite shell commands when strict apply_patch is enforced', () => {
+    config.isStrictPatchEnforced = () => true;
+    const result = isCommandAllowed('sed -n "1,20p" notes.txt', config);
+    expect(result.allowed).toBe(true);
+  });
+
+  it('should block python file writes when strict apply_patch is enforced', () => {
+    config.isStrictPatchEnforced = () => true;
+    const result = isCommandAllowed(
+      "python3 -c \"open('notes.txt','w').write('hello')\"",
+      config,
+    );
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain('apply_patch');
+  });
+
+  it('should block node file writes when strict apply_patch is enforced', () => {
+    config.isStrictPatchEnforced = () => true;
+    const result = isCommandAllowed(
+      "node -e \"require('fs').writeFileSync('notes.txt','hello')\"",
+      config,
+    );
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain('apply_patch');
   });
 
   describe('command substitution', () => {

@@ -19,6 +19,53 @@ import { accessSync, constants as fsConstants } from 'node:fs';
 
 const SHELL_TOOL_NAMES = ['run_shell_command', 'ShellTool'];
 
+function normalizeShellCommand(command: string): string {
+  return command.trim().replace(/\s+/g, ' ');
+}
+
+function isStrictPatchRewriteCommand(command: string): boolean {
+  const normalized = normalizeShellCommand(command);
+
+  if (/^(?:cat)\b.*(?:>>|>)/.test(normalized)) {
+    return true;
+  }
+  if (/^(?:cat)\b.*<<\s*\S+.*>/.test(normalized)) {
+    return true;
+  }
+  if (/^tee(?:\s+-a)?(?:\s+|$)/.test(normalized)) {
+    return true;
+  }
+  if (/^(?:echo|printf)\b[\s\S]*>>?/.test(normalized)) {
+    return true;
+  }
+  if (
+    /^(?:python|python3|python3\.\d+)\b[\s\S]*(?:open\s*\([^)]*,\s*['"](?:w|a|x|wb|ab|xb|w\+|a\+)['"]|Path\s*\([^)]*\)\.write_text\s*\(|Path\s*\([^)]*\)\.write_bytes\s*\()/.test(
+      normalized,
+    )
+  ) {
+    return true;
+  }
+  if (
+    /^(?:node|nodejs)\b[\s\S]*(?:writeFileSync\s*\(|appendFileSync\s*\(|createWriteStream\s*\()/.test(
+      normalized,
+    )
+  ) {
+    return true;
+  }
+  if (/^perl\b[\s\S]*\bopen\s*\([^)]*,\s*['"][>]{1,2}/.test(normalized)) {
+    return true;
+  }
+  if (
+    /^ruby\b[\s\S]*(?:File\.(?:write|open)\s*\(|IO\.write\s*\()/.test(
+      normalized,
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
  * An identifier for the shell type.
  */
@@ -650,8 +697,7 @@ export function checkCommandPermissions(
     };
   }
 
-  const normalize = (cmd: string): string => cmd.trim().replace(/\s+/g, ' ');
-  const commandsToValidate = splitCommands(command).map(normalize);
+  const commandsToValidate = splitCommands(command).map(normalizeShellCommand);
   const invocation: AnyToolInvocation & { params: { command: string } } = {
     params: { command: '' },
   } as AnyToolInvocation & { params: { command: string } };
@@ -669,6 +715,20 @@ export function checkCommandPermissions(
       blockReason: 'Shell tool is globally disabled in configuration',
       isHardDenial: true,
     };
+  }
+
+  if (config.isStrictPatchEnforced()) {
+    for (const cmd of commandsToValidate) {
+      if (isStrictPatchRewriteCommand(cmd)) {
+        return {
+          allAllowed: false,
+          disallowedCommands: [cmd],
+          blockReason:
+            'Shell-based file rewriting is blocked while strict apply_patch policy is active. Use the apply_patch tool instead.',
+          isHardDenial: true,
+        };
+      }
+    }
   }
 
   for (const cmd of commandsToValidate) {
@@ -795,6 +855,9 @@ export function execCommand(
   args: string[],
   options: { preserveOutputOnError?: boolean } & ExecFileOptions = {},
 ): Promise<{ stdout: string; stderr: string; code: number }> {
+  const normalizeExecOutput = (value: string | Buffer | null | undefined) =>
+    typeof value === 'string' ? value : (value?.toString('utf8') ?? '');
+
   return new Promise((resolve, reject) => {
     const child = execFile(
       command,
@@ -806,14 +869,18 @@ export function execCommand(
             reject(error);
           } else {
             resolve({
-              stdout: stdout ?? '',
-              stderr: stderr ?? '',
+              stdout: normalizeExecOutput(stdout),
+              stderr: normalizeExecOutput(stderr),
               code: typeof error.code === 'number' ? error.code : 1,
             });
           }
           return;
         }
-        resolve({ stdout: stdout ?? '', stderr: stderr ?? '', code: 0 });
+        resolve({
+          stdout: normalizeExecOutput(stdout),
+          stderr: normalizeExecOutput(stderr),
+          code: 0,
+        });
       },
     );
     child.on('error', reject);

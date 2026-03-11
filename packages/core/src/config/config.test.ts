@@ -70,6 +70,7 @@ vi.mock('../tools/tool-registry', () => {
   ToolRegistryMock.prototype.getAllTools = vi.fn(() => []); // Mock methods if needed
   ToolRegistryMock.prototype.getAllToolNames = vi.fn(() => []);
   ToolRegistryMock.prototype.getTool = vi.fn();
+  ToolRegistryMock.prototype.removeTool = vi.fn();
   ToolRegistryMock.prototype.getFunctionDeclarations = vi.fn(() => []);
   return { ToolRegistry: ToolRegistryMock };
 });
@@ -775,6 +776,21 @@ describe('Server Config (config.ts)', () => {
   });
 
   describe('createToolRegistry', () => {
+    beforeEach(async () => {
+      const toolRegistryModule = (await vi.importMock(
+        '../tools/tool-registry',
+      )) as {
+        ToolRegistry: {
+          prototype: {
+            getTool: Mock;
+            removeTool: Mock;
+          };
+        };
+      };
+      toolRegistryModule.ToolRegistry.prototype.getTool.mockReset();
+      toolRegistryModule.ToolRegistry.prototype.removeTool.mockReset();
+    });
+
     it('should register a tool if coreTools contains an argument-specific pattern', async () => {
       const params: ConfigParameters = {
         ...baseParams,
@@ -801,6 +817,34 @@ describe('Server Config (config.ts)', () => {
         registerToolMock as Mock
       ).mock.calls.some((call) => call[0] instanceof vi.mocked(ReadFileTool));
       expect(wasReadFileToolRegistered).toBe(false);
+    });
+
+    it('should remove edit and write_file when strict apply_patch is available', async () => {
+      const toolRegistryModule = (await vi.importMock(
+        '../tools/tool-registry',
+      )) as {
+        ToolRegistry: {
+          prototype: {
+            getTool: Mock;
+            removeTool: Mock;
+          };
+        };
+      };
+      toolRegistryModule.ToolRegistry.prototype.getTool.mockImplementation(
+        (name: string) => (name === 'apply_patch' ? { name } : undefined),
+      );
+
+      const config = new Config(baseParams);
+      await config.initialize();
+
+      expect(config.shouldPreferApplyPatch()).toBe(true);
+      expect(config.isStrictPatchEnforced()).toBe(true);
+      expect(
+        toolRegistryModule.ToolRegistry.prototype.removeTool,
+      ).toHaveBeenCalledWith('edit');
+      expect(
+        toolRegistryModule.ToolRegistry.prototype.removeTool,
+      ).toHaveBeenCalledWith('write_file');
     });
 
     it('should register a tool if coreTools contains the displayName', async () => {

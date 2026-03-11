@@ -57,6 +57,7 @@ import { ShellTool } from '../tools/shell.js';
 import { SkillTool } from '../tools/skill.js';
 import { TaskTool } from '../tools/task.js';
 import { TodoWriteTool } from '../tools/todoWrite.js';
+import { ToolNames } from '../tools/tool-names.js';
 import { ToolRegistry } from '../tools/tool-registry.js';
 import { WebFetchTool } from '../tools/web-fetch.js';
 import { WebSearchTool } from '../tools/web-search/index.js';
@@ -144,6 +145,14 @@ export enum ApprovalMode {
 }
 
 export const APPROVAL_MODES = Object.values(ApprovalMode);
+
+export enum StrictPatchPolicy {
+  OFF = 'off',
+  PREFERRED = 'preferred',
+  REQUIRED = 'required',
+}
+
+export const STRICT_PATCH_POLICIES = Object.values(StrictPatchPolicy);
 
 /**
  * Information about an approval mode including display name and description.
@@ -300,6 +309,7 @@ export interface ConfigParameters {
   coreTools?: string[];
   allowedTools?: string[];
   excludeTools?: string[];
+  strictPatchPolicy?: StrictPatchPolicy;
   toolDiscoveryCommand?: string;
   toolCallCommand?: string;
   mcpServerCommand?: string;
@@ -453,6 +463,8 @@ export class Config {
   private readonly coreTools: string[] | undefined;
   private readonly allowedTools: string[] | undefined;
   private readonly excludeTools: string[] | undefined;
+  private readonly strictPatchPolicy: StrictPatchPolicy;
+  private strictPatchToolAvailable: boolean = false;
   private readonly toolDiscoveryCommand: string | undefined;
   private readonly toolCallCommand: string | undefined;
   private readonly mcpServerCommand: string | undefined;
@@ -563,6 +575,8 @@ export class Config {
     this.coreTools = params.coreTools;
     this.allowedTools = params.allowedTools;
     this.excludeTools = params.excludeTools;
+    this.strictPatchPolicy =
+      params.strictPatchPolicy ?? StrictPatchPolicy.REQUIRED;
     this.toolDiscoveryCommand = params.toolDiscoveryCommand;
     this.toolCallCommand = params.toolCallCommand;
     this.mcpServerCommand = params.mcpServerCommand;
@@ -1215,7 +1229,39 @@ export class Config {
   }
 
   getExcludeTools(): string[] | undefined {
-    return this.excludeTools;
+    if (!this.isStrictPatchEnforced()) {
+      return this.excludeTools;
+    }
+
+    return Array.from(
+      new Set([
+        ...(this.excludeTools ?? []),
+        ToolNames.EDIT,
+        ToolNames.WRITE_FILE,
+      ]),
+    );
+  }
+
+  getStrictPatchPolicy(): StrictPatchPolicy {
+    return this.strictPatchPolicy;
+  }
+
+  hasApplyPatchTool(): boolean {
+    return this.strictPatchToolAvailable;
+  }
+
+  shouldPreferApplyPatch(): boolean {
+    return (
+      this.strictPatchToolAvailable &&
+      this.strictPatchPolicy !== StrictPatchPolicy.OFF
+    );
+  }
+
+  isStrictPatchEnforced(): boolean {
+    return (
+      this.strictPatchToolAvailable &&
+      this.strictPatchPolicy === StrictPatchPolicy.REQUIRED
+    );
   }
 
   getToolDiscoveryCommand(): string | undefined {
@@ -1908,6 +1954,14 @@ export class Config {
     }
 
     await registry.discoverAllTools();
+
+    this.strictPatchToolAvailable =
+      registry.getTool('apply_patch') !== undefined;
+    if (this.isStrictPatchEnforced()) {
+      registry.removeTool(ToolNames.EDIT);
+      registry.removeTool(ToolNames.WRITE_FILE);
+    }
+
     this.debugLogger.debug(
       `ToolRegistry created: ${JSON.stringify(registry.getAllToolNames())} (${registry.getAllToolNames().length} tools)`,
     );

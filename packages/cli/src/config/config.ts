@@ -31,6 +31,7 @@ import {
   NativeLspClient,
   createDebugLogger,
   NativeLspService,
+  StrictPatchPolicy,
 } from '@qwen-code/qwen-code-core';
 import { extensionsCommand } from '../commands/extensions.js';
 import { hooksCommand } from '../commands/hooks.js';
@@ -965,6 +966,8 @@ export async function loadCliConfig(
     coreTools: argv.coreTools || settings.tools?.core || undefined,
     allowedTools: argv.allowedTools || settings.tools?.allowed || undefined,
     excludeTools,
+    strictPatchPolicy:
+      settings.tools?.strictPatchPolicy ?? StrictPatchPolicy.REQUIRED,
     toolDiscoveryCommand: settings.tools?.discoveryCommand,
     toolCallCommand: settings.tools?.callCommand,
     mcpServerCommand: settings.mcp?.serverCommand,

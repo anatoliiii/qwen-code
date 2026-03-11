@@ -153,6 +153,14 @@ npm run typecheck
 
 ## Development Conventions
 
+### `apply_patch` Guardrails
+
+- When using `apply_patch`, always build a real Codex-style patch with exact context from the current file contents.
+- For `*** Update File:`, every hunk must start with `@@`, and every line inside the hunk must start with a space, `+`, or `-`.
+- Do not try to append free-form text directly inside a hunk. New lines must be added with `+`, anchored to at least one exact context line from the file.
+- Do not use empty hunks, wildcard context, placeholder context, or guessed trailing lines. Read the relevant file section first and patch against the exact text that exists now.
+- Do not switch to shell redirection or ad hoc file rewriting when strict `apply_patch` policy is active. Fix the patch instead.
+
 ### Code Style
 
 - **Strict TypeScript**: All strict flags enabled (`strictNullChecks`, `noImplicitAny`, etc.)
